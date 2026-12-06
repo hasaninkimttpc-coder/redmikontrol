@@ -37,9 +37,15 @@ jobs:
         pip install --upgrade pip
         pip install briefcase
 
-    - name: Android Sablonunu Olustur ve APK Derle
+    - name: Android Sablonunu Olustur ve Eksik Dosyayi Tamamla
       run: |
         briefcase create android --no-input
+        # Gradle'in aradigi ancak eksik kalan extract-packages.txt dosyasini olusturuyoruz
+        mkdir -p build/max_setting/android/gradle/app
+        touch build/max_setting/android/gradle/app/extract-packages.txt
+
+    - name: APK Derle
+      run: |
         cd build/max_setting/android/gradle
         chmod +x gradlew
         ./gradlew assembleDebug
