@@ -1,0 +1,51 @@
+name: Android APK Build
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Kodu Klonla
+      uses: actions/checkout@v4
+
+    - name: Java 17 Kurulumu
+      uses: actions/setup-java@v4
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+
+    - name: Python Kurulumu
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+
+    - name: Android SDK Kurulumu
+      uses: android-actions/setup-android@v3
+
+    - name: SDK Lisanslarini Onayla ve Bileşenleri Yukle
+      run: |
+        yes | sdkmanager --licenses > /dev/null 2>&1 || true
+        sdkmanager "platforms;android-33" "build-tools;33.0.2" "platform-tools"
+
+    - name: Briefcase Kurulumu
+      run: |
+        pip install --upgrade pip
+        pip install briefcase
+
+    - name: Android Sablonunu Olustur ve APK Derle
+      run: |
+        briefcase create android --no-input
+        cd build/max_setting/android/gradle
+        chmod +x gradlew
+        ./gradlew assembleDebug
+
+    - name: APK Dosyasini Kaydet (Artifact)
+      uses: actions/upload-artifact@v4
+      with:
+        name: redmi8-kontrol-apk
+        path: build/max_setting/android/gradle/app/build/outputs/apk/debug/app-debug.apk
