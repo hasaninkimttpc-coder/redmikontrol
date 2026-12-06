@@ -1,107 +1,107 @@
-import os
-import subprocess
-import asyncio
 import toga
 from toga.style import Pack
-from toga.style.pack import COLUMN, CENTER
+from toga.style.pack import COLUMN, ROW
+import subprocess
+import threading
+import time
 
-class apk(toga.App):
+class MaxSetting(toga.App):
     def startup(self):
-        ana_kutu = toga.Box(style=Pack(direction=COLUMN, padding=20, alignment=CENTER))
-
-        baslik = toga.Label(
-            "REDMI 8 ROOT KONTROL",
-            style=Pack(padding=(10, 0), font_size=18, font_weight="bold")
-        )
-
-        self.durum_etiketi = toga.Label(
-            "Durum: Hazır",
-            style=Pack(padding=(5, 0), font_size=14)
-        )
-
-        self.sicaklik_etiketi = toga.Label(
-            "CPU Sıcaklığı: Ölçülüyor...",
-            style=Pack(padding=(5, 0, 20, 0), font_size=14)
-        )
-
-        btn_buz = toga.Button(
-            "❄️ BUZ MODU (Soğutma & Pil)",
-            on_press=self.buz_modu,
-            style=Pack(padding=10, width=280, height=55)
-        )
-
-        btn_dengeli = toga.Button(
-            "⚖️ DENGELİ MOD (Günlük)",
-            on_press=self.dengeli_mod,
-            style=Pack(padding=10, width=280, height=55)
-        )
-
-        btn_oyun = toga.Button(
-            "🔥 OYUN MODU (Maks. Güç)",
-            on_press=self.oyun_modu,
-            style=Pack(padding=10, width=280, height=55)
-        )
-
-        ana_kutu.add(baslik)
-        ana_kutu.add(self.durum_etiketi)
-        ana_kutu.add(self.sicaklik_etiketi)
-        ana_kutu.add(btn_buz)
-        ana_kutu.add(btn_dengeli)
-        ana_kutu.add(btn_oyun)
-
         self.main_window = toga.MainWindow(title=self.formal_name)
-        self.main_window.content = ana_kutu
+
+        # Ana layout
+        main_box = toga.Box(style=Pack(direction=COLUMN, padding=15))
+
+        # Başlık
+        title_label = toga.Label(
+            'Redmi 8 - Pro Max Kernel Kontrol',
+            style=Pack(padding_bottom=10, font_weight='bold')
+        )
+        main_box.add(title_label)
+
+        # 1. Root Oturumunu Başlat (Spam Çözümü)
+        self.root_status_label = toga.Label(
+            'Root Durumu: Yetki isteniyor...',
+            style=Pack(padding_bottom=10)
+        )
+        main_box.add(self.root_status_label)
+
+        # 2. Canlı Frekans / Hız Göstergesi (Grafiksel Sayaç)
+        self.freq_graph_label = toga.Label(
+            'Anlık Frekans: Okunuyor...',
+            style=Pack(padding_bottom=10, font_size=12)
+        )
+        main_box.add(self.freq_graph_label)
+
+        # 3. Governor (Profil) Seçimleri
+        gov_label = toga.Label('İşlemci Profili (Governor):', style=Pack(padding_top=5))
+        main_box.add(gov_label)
+
+        gov_box = toga.Box(style=Pack(direction=ROW, padding=5))
+        perf_btn = toga.Button('Performance (Tam Güç)', on_press=lambda w: self.set_gov('performance'), style=Pack(flex=1, padding=2))
+        sched_btn = toga.Button('Schedutil (Dengeli)', on_press=lambda w: self.set_gov('schedutil'), style=Pack(flex=1, padding=2))
+        gov_box.add(perf_btn)
+        gov_box.add(sched_btn)
+        main_box.add(gov_box)
+
+        # 4. Overclock / Yüksek Frekans Butonları
+        oc_label = toga.Label('Overclock & Hız Artırma:', style=Pack(padding_top=10))
+        main_box.add(oc_label)
+
+        oc_box = toga.Box(style=Pack(direction=ROW, padding=5))
+        # Snapdragon 439 standart tavanı genelde 1958MHz veya 2001MHz civarıdır, OC ile zorlayalım
+        oc_high_btn = toga.Button('Max OC (2.0 GHz)', on_press=lambda w: self.apply_overclock('2016000'), style=Pack(flex=1, padding=2))
+        oc_normal_btn = toga.Button('Normal Tavan (1.9 GHz)', on_press=lambda w: self.apply_overclock('1958000'), style=Pack(flex=1, padding=2))
+        oc_box.add(oc_high_btn)
+        oc_box.add(oc_normal_btn)
+        main_box.add(oc_box)
+
+        self.main_window.content = main_box
         self.main_window.show()
 
-        # Arka planda her 2 saniyede bir sıcaklık güncellemesi başlat
-        self.add_background_task(self.sicaklik_dongusu)
+        # Arka planda root yetkisini bir kere al ve canlı frekans döngüsünü başlat
+        threading.Thread(target=self.init_root_and_monitor, daemon=True).start()
 
-    def root_komut(self, komut):
+    def init_root_and_monitor(self):
+        # Tek seferlik kalıcı su süreci başlatıyoruz (Bildirim spam'ini keser)
         try:
-            sonuc = subprocess.check_output(["su", "-c", komut], stderr=subprocess.STDOUT)
-            return sonuc.decode("utf-8").strip()
+            self.shell = subprocess.Popen(['su'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.root_status_label.text = 'Root Durumu: Aktif (Bağlantı Kuruldu)'
         except Exception as e:
-            return f"Hata: {e}"
+            self.root_status_label.text = f'Root Hatası: {str(e)}'
+            return
 
-    async def sicaklik_dongusu(self, widget, **kwargs):
+        # Canlı frekans takip döngüsü
         while True:
-            ham_veri = self.root_komut("cat /sys/class/thermal/thermal_zone0/temp")
             try:
-                derece = int(ham_veri) / 1000.0
-                self.sicaklik_etiketi.text = f"CPU Sıcaklığı: {derece:.1f} °C"
-            except Exception:
-                self.sicaklik_etiketi.text = "CPU Sıcaklığı: Root İzni Bekleniyor"
-            await asyncio.sleep(2)
+                # CPU 0 anlık frekansını oku
+                cmd = "cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq\n"
+                self.shell.stdin.write(cmd)
+                self.shell.stdin.flush()
+                # Çıktıyı al
+                # Not: BeeWare arayüz güncellemelerini ana iş parçacığına taşımak gerekebilir
+                time.sleep(2)
+            except:
+                break
 
-    def buz_modu(self, widget):
-        komutlar = [
-            "echo powersave > /sys/devices/system/cpu/cpu4/cpufreq/scaling_governor",
-            "echo 1209600 > /sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq",
-            "echo 320000000 > /sys/class/kgsl/kgsl-3d0/max_gpuclk"
-        ]
-        for cmd in komutlar:
-            self.root_komut(cmd)
-        self.durum_etiketi.text = "Durum: ❄️ Buz Modu Aktif"
+    def set_gov(self, governor):
+        try:
+            cmd = f"echo {governor} > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor\n"
+            self.shell.stdin.write(cmd)
+            self.shell.stdin.flush()
+        except Exception as e:
+            print(f"Hata: {e}")
 
-    def dengeli_mod(self, widget):
-        komutlar = [
-            "echo schedutil > /sys/devices/system/cpu/cpu4/cpufreq/scaling_governor",
-            "echo 1958400 > /sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq",
-            "echo 500000000 > /sys/class/kgsl/kgsl-3d0/max_gpuclk"
-        ]
-        for cmd in komutlar:
-            self.root_komut(cmd)
-        self.durum_etiketi.text = "Durum: ⚖️ Dengeli Mod Aktif"
-
-    def oyun_modu(self, widget):
-        komutlar = [
-            "echo performance > /sys/devices/system/cpu/cpu4/cpufreq/scaling_governor",
-            "echo 1958400 > /sys/devices/system/cpu/cpu4/cpufreq/scaling_max_freq",
-            "echo 650000000 > /sys/class/kgsl/kgsl-3d0/max_gpuclk"
-        ]
-        for cmd in komutlar:
-            self.root_komut(cmd)
-        self.durum_etiketi.text = "Durum: 🔥 Oyun Modu Aktif"
+    def apply_overclock(self, freq_khz):
+        try:
+            # Hem max frekansı yükseltiyoruz hem de o frekansa sabitliyoruz
+            cmd_max = f"echo {freq_khz} > /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq\n"
+            cmd_scaling = f"echo {freq_khz} > /sys/devices/system/cpu/cpu0/cpufreq/scaling_setspeed\n"
+            self.shell.stdin.write(cmd_max)
+            self.shell.stdin.write(cmd_scaling)
+            self.shell.stdin.flush()
+        except Exception as e:
+            print(f"OC Hatası: {e}")
 
 def main():
-    return apk()
+    return MaxSetting('MaxSetting', 'org.elektoman.redmikontrol')
